@@ -172,7 +172,13 @@ function origemLocalValida(req) {
 function abrirNavegador(url) {
   if (SEM_ABRIR) return;
   try {
-    const filho = spawn('xdg-open', [url], { detached: true, stdio: 'ignore' });
+    const comando =
+      process.platform === 'darwin'
+        ? ['open', [url]]
+        : process.platform === 'win32'
+          ? ['cmd', ['/c', 'start', '', url]]
+          : ['xdg-open', [url]];
+    const filho = spawn(comando[0], comando[1], { detached: true, stdio: 'ignore' });
     filho.on('error', () => {});
     filho.unref();
   } catch {

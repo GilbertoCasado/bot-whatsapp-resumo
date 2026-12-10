@@ -16,10 +16,10 @@ As mensagens ficam salvas temporariamente em `dados/mensagens.json` antes de ire
 
 ## Requisitos
 
-- **Node.js 20 ou superior** e **Git**
+- **Linux ou macOS (Mac)** com **Node.js 20 ou superior** e **Git**
 - Uma conta de WhatsApp (de preferência um **número secundário**) já adicionada aos grupos que serão resumidos
 - Uma chave de API do **[Google Gemini](https://aistudio.google.com/apikey)** (tem cota gratuita) **ou** da **[Anthropic (Claude)](https://platform.claude.com/)**
-- Para agendamento automático às 20h em background: **Linux com `systemd`** (ex.: Ubuntu, Debian, Fedora, Arch)
+- Para agendamento automático às 20h em segundo plano: **`systemd`** no Linux ou **`launchd`** no macOS (já vem no Mac)
 
 ---
 
@@ -177,6 +177,173 @@ EOF
 
 ---
 
+## Instalação no Mac (macOS) — guia completo para iniciantes
+
+O bot funciona normalmente no Mac, mas alguns passos mudam em relação ao Linux (principalmente a instalação do Node, a pasta onde salvar o projeto e o agendador das 20h).
+
+### Resumo rápido: o que muda do Linux para o Mac
+
+| Etapa | No Linux | No Mac (macOS) |
+|---|---|---|
+| Instalar Node.js | `nvm` / terminal | Instalador oficial `.pkg` em [nodejs.org](https://nodejs.org/) (2 cliques) ou `brew install node` |
+| Onde salvar a pasta | Qualquer pasta (ex.: `~/bot-whatsapp-resumo`) | **Sempre** na pasta pessoal (`~/bot-whatsapp-resumo`), nunca em Mesa/Documentos/Downloads |
+| Abrir o navegador no painel | `xdg-open` | `open` (já tratado automaticamente por `npm run painel`) |
+| Agendamento diário às 20h | `systemd` (`~/.config/systemd/user/`) | `launchd` (`~/Library/LaunchAgents/com.whatsapp.resumo.plist`) |
+| Atalho com 1–2 cliques | Arquivo `.desktop` no menu | Arquivo `.command` na Mesa |
+
+### Passo A — Como abrir e usar o Terminal no Mac
+
+1. Aperte juntas as teclas **`Command (⌘) + Espaço`** para abrir a busca (Spotlight).
+2. Digite **`Terminal`** e aperte **`Enter`**.
+3. Uma janela branca ou preta vai abrir. Sempre que este guia mostrar um bloco cinza de código:
+   - Copie o bloco inteiro.
+   - Clique dentro da janela do Terminal, aperte **`Command (⌘) + V`** para colar e aperte **`Enter`**.
+   - Se o Mac perguntar *"Terminal deseja ter acesso..."*, clique em **Permitir**.
+
+### Passo B — Instalar o Node.js 20+ e o Git no Mac
+
+#### 1. Instalar o Node.js (jeito mais fácil, sem terminal)
+1. Abra [nodejs.org](https://nodejs.org/) no Safari ou Chrome.
+2. Clique para baixar a versão **LTS** (recomendada, ex.: 22.x) — vai baixar um arquivo `.pkg`.
+3. Dê dois cliques no arquivo `.pkg` baixado e vá clicando em **Continuar / Instalar** até concluir.
+4. **Importante:** feche o Terminal completamente apertando **`Command (⌘) + Q`** e abra o Terminal novamente (Passo A).
+5. Confira se funcionou rodando:
+   ```bash
+   node -v
+   ```
+   Deve aparecer algo como `v22.x.x` (ou qualquer versão `v20` ou superior).
+
+*(Se você já usa Homebrew no Mac, pode simplesmente rodar `brew install node` em vez de baixar o `.pkg`.)*
+
+#### 2. Verificar/instalar o Git
+Rode no Terminal:
+
+```bash
+git --version
+```
+
+- Se aparecer um número de versão (ex.: `git version 2.x.x`), já está pronto.
+- Se não estiver instalado, o próprio macOS vai abrir uma janela oferecendo instalar as **Ferramentas de Linha de Comando (Command Line Developer Tools)**. Clique em **Instalar**, aguarde concluir e tente `git --version` novamente.
+
+### Passo C — Baixar o projeto na pasta certa (ATENÇÃO!)
+
+> **Regra importante no Mac:** **NÃO** coloque a pasta do bot dentro de **Mesa (`Desktop`)**, **Documentos (`Documents`)** ou **Downloads**. O macOS bloqueia programas agendados em segundo plano que tentam ler essas pastas (erro `Operation not permitted`), principalmente se estiverem sincronizadas com o iCloud.
+
+Instale direto na sua pasta pessoal (`~/bot-whatsapp-resumo`) colando este bloco no Terminal:
+
+```bash
+cd ~
+git clone https://github.com/GilbertoCasado/bot-whatsapp-resumo.git
+cd ~/bot-whatsapp-resumo
+npm install
+```
+
+*(Aguarde alguns segundos até aparecer a contagem de pacotes instalados e o cursor voltar.)*
+
+### Passo D — Configurar tudo pelo painel gráfico
+
+Ainda na pasta `~/bot-whatsapp-resumo`, rode:
+
+```bash
+npm run painel
+```
+
+O Safari ou Chrome vai abrir sozinho em `http://127.0.0.1:3333` (e o `.env` será criado automaticamente). A partir daqui, a tela é idêntica à do Linux — basta seguir os **Passos 4, 5, 6 e 7** descritos acima:
+1. **Conexão:** escanear o QR Code com o WhatsApp do bot.
+2. **Grupos:** marcar os checkboxes dos grupos desejados.
+3. **Destinatários:** deixar o próprio número marcado (ou desmarcar e adicionar outros).
+4. **IA e Configurações:** clicar no botão **`? Como gerar chave gratuita do Gemini`**, gerar sua chave, colar no campo e clicar em **Salvar configurações**.
+5. **Execução e Logs:** clicar em **Testar (sem enviar)** para conferir que está tudo certo.
+
+Quando terminar, clique em **Encerrar painel** no topo da página (ou aperte **`Control + C`** no Terminal).
+
+### Passo E — Agendar o disparo diário às 20h no Mac (`launchd`)
+
+No Mac não existe `systemd`; o agendador nativo se chama **`launchd`**. Ele usa o fuso horário configurado no próprio relógio do Mac.
+
+> **Como funciona se o Mac dormir:** se o Mac estiver em **repouso** às 20h, o `launchd` dispara o resumo assim que você acordar o computador (ou se ele estiver na tomada com Wake for Network Access). Se o Mac estiver **totalmente desligado**, o disparo perdido daquele dia não roda ao ligar (diferente do Linux).
+
+Cole o bloco inteiro abaixo no Terminal (ele já entra em `~/bot-whatsapp-resumo`, detecta o caminho do seu `node` e cria o agendador):
+
+```bash
+cd ~/bot-whatsapp-resumo
+mkdir -p ~/Library/LaunchAgents
+
+cat > ~/Library/LaunchAgents/com.whatsapp.resumo.plist <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.whatsapp.resumo</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$(which node)</string>
+    <string>$(pwd)/resumo.js</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>$(pwd)</string>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>20</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>$(pwd)/launchd.log</string>
+  <key>StandardErrorPath</key>
+  <string>$(pwd)/launchd.err.log</string>
+</dict>
+</plist>
+EOF
+
+launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.whatsapp.resumo.plist 2>/dev/null || true
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.whatsapp.resumo.plist
+```
+
+> O macOS pode exibir uma notificação no canto da tela dizendo **"Item em segundo plano adicionado"**. Isso é normal — mantenha permitido em **Ajustes do Sistema > Geral > Itens de Início e Extensões**.
+
+Comandos úteis no Mac para conferir ou testar o agendamento:
+
+```bash
+# Ver se o agendador está ativo
+launchctl print gui/$(id -u)/com.whatsapp.resumo | head -n 20
+
+# Forçar uma execução agora pelo agendador (envia o resumo se houver mensagens novas)
+launchctl kickstart -k gui/$(id -u)/com.whatsapp.resumo
+
+# Ver os logs da última execução
+cat ~/bot-whatsapp-resumo/launchd.log
+cat ~/bot-whatsapp-resumo/launchd.err.log
+
+# Desativar o agendamento das 20h (se quiser parar um dia)
+launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.whatsapp.resumo.plist
+```
+
+> Se você atualizar o Node.js no futuro e o caminho mudar, rode o bloco do Passo E novamente para atualizar o arquivo `.plist`.
+
+### Passo F (opcional) — Criar atalho na Mesa do Mac para abrir o painel com 2 cliques
+
+Para a pessoa conseguir abrir o painel gráfico sem precisar digitar comandos no Terminal, cole este bloco uma única vez no Terminal:
+
+```bash
+cat > ~/Desktop/"Abrir Painel WhatsApp.command" <<'EOF'
+#!/bin/bash
+cd ~/bot-whatsapp-resumo || exit 1
+echo "Abrindo o painel do WhatsApp em http://127.0.0.1:3333 ..."
+npm run painel
+EOF
+
+chmod +x ~/Desktop/"Abrir Painel WhatsApp.command"
+```
+
+Na Mesa vai aparecer o ícone **`Abrir Painel WhatsApp.command`**:
+- **Na primeira vez que abrir**, se o Mac bloquear por segurança, clique com o **botão direito** (ou **`Control + clique`**) no arquivo > **Abrir** > clique em **Abrir** novamente.
+- Da segunda vez em diante, basta dar dois cliques normais nele para abrir o painel no navegador.
+
+---
+
 ## Comandos via terminal
 
 | Comando | O que faz |
@@ -228,7 +395,7 @@ bot-whatsapp-resumo/
 | Log com `LOGOUT` ou `SEM_SESSAO` | A sessão expirou ou o aparelho foi desconectado no celular. Abra `npm run painel` e clique em **Conectar WhatsApp (QR Code)** (a sessão antiga é limpa automaticamente) |
 | Alerta `Nenhum grupo se chama ...` | O nome em `GRUPOS` não bate com nenhum grupo e o bot ainda não tinha o ID dele. Atualize e marque os grupos na aba **Grupos** do painel |
 | `Nada para resumir hoje` | Não houve mensagem nova naquele grupo desde o último resumo (nenhuma mensagem é enviada) |
-| O resumo parou de chegar e não veio alerta | Confira os logs com `journalctl --user -u whatsapp-resumo -n 30`. Se a sessão caiu, o bot não consegue avisar pelo WhatsApp |
+| O resumo parou de chegar e não veio alerta | Veja os logs: no Linux com `journalctl --user -u whatsapp-resumo -n 30`; no Mac com `cat ~/bot-whatsapp-resumo/launchd.err.log`. Se a sessão caiu, o bot não consegue avisar pelo WhatsApp |
 | A conexão falha sem motivo aparente | O WhatsApp pode ter mudado o protocolo. Rode `npm update baileys` |
 
 O WhatsApp desconecta os aparelhos conectados se o celular da conta ficar **14 dias** sem acesso à internet. Mantenha-o ligado e conectado.
