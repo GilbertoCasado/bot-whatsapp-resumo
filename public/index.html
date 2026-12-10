@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Painel — Resumo WhatsApp</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <img src="/icon.svg" alt="" width="36" height="36" class="brand-icon">
+        <div>
+          <h1>Resumo Diário WhatsApp</h1>
+          <p class="subtitle">Autenticação, grupos monitorados, destinatários e IA (agendamento às 20h)</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span id="badge-ia" class="pill pill-muted">IA: carregando...</span>
+        <span id="badge-conexao" class="pill pill-muted">Verificando...</span>
+        <span id="badge-salvo" class="pill pill-save" aria-live="polite">Sincronizado</span>
+        <button id="btn-encerrar" type="button" class="btn btn-ghost">Encerrar painel</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="alerta-global" class="banner banner-error" hidden role="alert"></div>
+
+    <section id="guia-inicial" class="guide-card" aria-labelledby="guia-titulo" hidden>
+      <div class="guide-header">
+        <div>
+          <h2 id="guia-titulo">Primeiros passos para começar</h2>
+          <p id="guia-env-criado" class="guide-sub" hidden>
+            Arquivo <code>.env</code> criado automaticamente (permissão 0600). Complete as etapas abaixo para ativar o bot.
+          </p>
+        </div>
+        <div class="btn-row">
+          <button id="btn-guia-tutorial-gemini" type="button" class="btn btn-ghost btn-sm btn-help">
+            <span class="help-icon" aria-hidden="true">?</span> Tutorial chave Gemini
+          </button>
+          <span id="guia-progresso" class="pill pill-warn">0 de 4 concluídos</span>
+        </div>
+      </div>
+      <div id="guia-passos" class="guide-steps"></div>
+    </section>
+
+    <div class="tabs">
+      <div class="tablist" role="tablist" aria-label="Seções do painel">
+        <button type="button" role="tab" id="tab-conexao" class="tab-btn" aria-selected="true" tabindex="0">
+          Conexão
+        </button>
+        <button type="button" role="tab" id="tab-grupos" class="tab-btn" aria-selected="false" tabindex="-1">
+          Grupos <span id="tab-count-grupos" class="tab-count">0</span>
+        </button>
+        <button type="button" role="tab" id="tab-destinatarios" class="tab-btn" aria-selected="false" tabindex="-1">
+          Destinatários <span id="tab-count-dest" class="tab-count">0</span>
+        </button>
+        <button type="button" role="tab" id="tab-config-ia" class="tab-btn" aria-selected="false" tabindex="-1">
+          IA e Configurações
+        </button>
+        <button type="button" role="tab" id="tab-execucao" class="tab-btn" aria-selected="false" tabindex="-1">
+          Execução e Logs <span id="tab-dot-exec" class="tab-dot" hidden aria-hidden="true"></span>
+        </button>
+      </div>
+
+      <div class="tab-panels">
+        <!-- Aba 1: Conexão -->
+        <div id="panel-conexao" class="tab-panel" role="tabpanel" aria-labelledby="tab-conexao">
+          <section class="card" aria-labelledby="titulo-auth">
+            <div class="card-header">
+              <h2 id="titulo-auth">Conexão WhatsApp</h2>
+              <span id="auth-status-pill" class="pill pill-muted">—</span>
+            </div>
+
+            <div id="auth-conectado" class="auth-box" hidden>
+              <div class="account-card">
+                <div class="account-avatar" aria-hidden="true">WA</div>
+                <div class="account-info">
+                  <strong id="conta-nome">Aparelho conectado</strong>
+                  <span id="conta-numero" class="mono"></span>
+                </div>
+              </div>
+              <p class="hint">
+                A conexão fica fechada quando não está em uso para não disputar sessão com o resumo das 20h.
+              </p>
+              <div class="btn-row">
+                <button id="btn-atualizar-grupos" type="button" class="btn btn-primary">
+                  Atualizar grupos do WhatsApp
+                </button>
+                <button id="btn-desconectar" type="button" class="btn btn-danger-outline">
+                  Trocar / Desconectar
+                </button>
+              </div>
+            </div>
+
+            <div id="auth-desconectado" class="auth-box" hidden>
+              <p class="hint">
+                Conecte o WhatsApp do bot para listar seus grupos automaticamente e definir o número autenticado como destinatário padrão.
+              </p>
+              <div id="auth-erro" class="banner banner-error" hidden role="alert"></div>
+
+              <div id="qr-area" class="qr-area" hidden>
+                <div id="qr-loading" class="qr-placeholder" hidden>Gerando QR Code...</div>
+                <img id="qr-img" alt="QR Code para conectar o WhatsApp" width="240" height="240" hidden>
+                <p id="qr-instrucao" class="qr-instrucao">
+                  No celular do bot: <strong>WhatsApp &gt; Aparelhos conectados &gt; Conectar um aparelho</strong>
+                </p>
+              </div>
+
+              <div class="btn-row">
+                <button id="btn-conectar" type="button" class="btn btn-primary">
+                  Conectar WhatsApp (QR Code)
+                </button>
+                <button id="btn-cancelar-auth" type="button" class="btn btn-ghost" hidden>
+                  Cancelar
+                </button>
+              </div>
+            </div>
+
+            <div class="overview-strip" aria-label="Resumo da configuração atual">
+              <div class="overview-item">
+                <span class="overview-label">Grupos selecionados</span>
+                <strong id="overview-grupos" class="overview-value">0</strong>
+              </div>
+              <div class="overview-item">
+                <span class="overview-label">Destinatários ativos</span>
+                <strong id="overview-dest" class="overview-value">0</strong>
+              </div>
+              <div class="overview-item">
+                <span class="overview-label">IA configurada</span>
+                <strong id="overview-ia" class="overview-value">—</strong>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Aba 2: Grupos -->
+        <div id="panel-grupos" class="tab-panel" role="tabpanel" aria-labelledby="tab-grupos" hidden>
+          <section class="card" aria-labelledby="titulo-grupos">
+            <div class="card-header">
+              <h2 id="titulo-grupos">Grupos para resumo</h2>
+              <span id="grupos-contagem" class="pill pill-muted">0 selecionados</span>
+            </div>
+
+            <div class="toolbar">
+              <input
+                id="busca-grupos"
+                type="search"
+                class="search-input"
+                placeholder="Filtrar grupos pelo nome..."
+                aria-label="Filtrar grupos pelo nome"
+              >
+              <div class="btn-row">
+                <button id="btn-atualizar-grupos-aba" type="button" class="btn btn-secondary btn-sm">Atualizar grupos</button>
+                <button id="btn-marcar-visiveis" type="button" class="btn btn-ghost btn-sm">Marcar visíveis</button>
+                <button id="btn-desmarcar-grupos" type="button" class="btn btn-ghost btn-sm">Desmarcar todos</button>
+              </div>
+            </div>
+
+            <div id="grupos-vazio" class="empty-state" hidden>
+              Nenhum grupo carregado ainda. Clique em <strong>Atualizar grupos</strong> (ou conecte um aparelho na aba Conexão) para listar seus grupos.
+            </div>
+
+            <div id="lista-grupos" class="check-list check-list-scroll"></div>
+          </section>
+        </div>
+
+        <!-- Aba 3: Destinatários -->
+        <div id="panel-destinatarios" class="tab-panel" role="tabpanel" aria-labelledby="tab-destinatarios" hidden>
+          <section class="card" aria-labelledby="titulo-destinatarios">
+            <div class="card-header">
+              <h2 id="titulo-destinatarios">Destinatários do resumo</h2>
+              <span id="dest-contagem" class="pill pill-muted">0 ativos</span>
+            </div>
+
+            <p class="hint">
+              Todos os destinatários marcados recebem o resumo de cada grupo selecionado.
+            </p>
+
+            <div class="list-box">
+              <label class="check-row check-row-pinned" id="row-proprio">
+                <input type="checkbox" id="chk-proprio" class="checkbox-custom">
+                <span class="check-content">
+                  <span class="check-title">
+                    <span id="proprio-titulo">Este aparelho (número autenticado)</span>
+                    <span class="badge-tag">Autenticado</span>
+                  </span>
+                  <span id="proprio-subtitulo" class="check-sub mono">Conecte o WhatsApp para detectar automaticamente</span>
+                </span>
+              </label>
+
+              <div id="lista-destinatarios" class="check-list"></div>
+            </div>
+
+            <form id="form-destinatario" class="add-form" novalidate>
+              <div class="form-fields">
+                <div class="field">
+                  <label for="input-dest-nome">Nome / apelido (opcional)</label>
+                  <input id="input-dest-nome" type="text" placeholder="Ex.: Maria" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label for="input-dest-numero">Número (DDI + DDD + número)</label>
+                  <input
+                    id="input-dest-numero"
+                    type="tel"
+                    inputmode="tel"
+                    placeholder="5581999998888"
+                    pattern="[\d\s()+\-]{10,22}"
+                    required
+                    autocomplete="off"
+                  >
+                </div>
+              </div>
+              <div class="form-actions">
+                <button id="btn-add-dest" type="submit" class="btn btn-secondary">Adicionar destinatário</button>
+                <span id="dest-erro" class="form-error" role="alert" hidden></span>
+              </div>
+            </form>
+          </section>
+        </div>
+
+        <!-- Aba 4: IA e Configurações -->
+        <div id="panel-config-ia" class="tab-panel" role="tabpanel" aria-labelledby="tab-config-ia" hidden>
+          <section class="card" aria-labelledby="titulo-config-ia">
+            <div class="card-header">
+              <h2 id="titulo-config-ia">Configurações de IA e gerais</h2>
+              <span id="config-ia-pill" class="pill pill-muted">—</span>
+            </div>
+
+            <p class="hint">
+              <span id="env-status-note">Salvo com segurança no <code>.env</code> local (as chaves já configuradas são exibidas mascaradas e permanecem preservadas se você deixar o campo em branco).</span>
+            </p>
+
+            <form id="form-config-ia" class="config-ia-form" novalidate>
+              <div class="field">
+                <label for="select-provedor">Provedor de IA</label>
+                <select id="select-provedor">
+                  <option value="">Automático (usa Claude se houver chave, senão Gemini)</option>
+                  <option value="gemini">Gemini (Google)</option>
+                  <option value="claude">Claude (Anthropic)</option>
+                </select>
+              </div>
+
+              <div class="subcard-grid">
+                <div class="subcard">
+                  <div class="subcard-header">
+                    <h3>Gemini (Google)</h3>
+                    <span id="badge-chave-gemini" class="pill pill-muted">Não configurada</span>
+                  </div>
+                  <div class="subcard-help">
+                    <button id="btn-tutorial-gemini" type="button" class="btn btn-ghost btn-sm btn-help">
+                      <span class="help-icon" aria-hidden="true">?</span> Como gerar chave gratuita do Gemini
+                    </button>
+                  </div>
+                  <div class="field">
+                    <label for="input-gemini-key">Chave da API (GEMINI_API_KEY)</label>
+                    <div class="input-with-btn">
+                      <input
+                        id="input-gemini-key"
+                        type="password"
+                        autocomplete="new-password"
+                        placeholder="Cole a nova chave ou deixe vazio para manter"
+                      >
+                      <button
+                        type="button"
+                        class="btn btn-ghost btn-sm toggle-secret"
+                        data-target="input-gemini-key"
+                        aria-pressed="false"
+                      >Mostrar</button>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label for="input-gemini-model">Modelo Gemini (GEMINI_MODEL)</label>
+                    <input id="input-gemini-model" type="text" list="lista-modelos-gemini" placeholder="gemini-3.5-flash" autocomplete="off">
+                    <datalist id="lista-modelos-gemini">
+                      <option value="gemini-3.5-flash"></option>
+                      <option value="gemini-2.5-flash"></option>
+                      <option value="gemini-2.5-pro"></option>
+                    </datalist>
+                  </div>
+                  <div>
+                    <button id="btn-limpar-gemini" type="button" class="btn btn-danger-outline btn-sm" hidden>
+                      Remover chave Gemini
+                    </button>
+                  </div>
+                </div>
+
+                <div class="subcard">
+                  <div class="subcard-header">
+                    <h3>Claude (Anthropic)</h3>
+                    <span id="badge-chave-claude" class="pill pill-muted">Não configurada</span>
+                  </div>
+                  <div class="field">
+                    <label for="input-claude-key">Chave da API (ANTHROPIC_API_KEY)</label>
+                    <div class="input-with-btn">
+                      <input
+                        id="input-claude-key"
+                        type="password"
+                        autocomplete="new-password"
+                        placeholder="Cole a nova chave ou deixe vazio para manter"
+                      >
+                      <button
+                        type="button"
+                        class="btn btn-ghost btn-sm toggle-secret"
+                        data-target="input-claude-key"
+                        aria-pressed="false"
+                      >Mostrar</button>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label for="input-claude-model">Modelo Claude (CLAUDE_MODEL)</label>
+                    <input id="input-claude-model" type="text" list="lista-modelos-claude" placeholder="claude-opus-5-5" autocomplete="off">
+                    <datalist id="lista-modelos-claude">
+                      <option value="claude-opus-5-5"></option>
+                      <option value="claude-sonnet-4-5"></option>
+                      <option value="claude-opus-4-1"></option>
+                    </datalist>
+                  </div>
+                  <div>
+                    <button id="btn-limpar-claude" type="button" class="btn btn-danger-outline btn-sm" hidden>
+                      Remover chave Claude
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="form-fields">
+                <div class="field">
+                  <label for="input-fuso">Fuso horário (FUSO_HORARIO)</label>
+                  <input id="input-fuso" type="text" list="lista-fusos" placeholder="America/Recife" autocomplete="off">
+                  <datalist id="lista-fusos">
+                    <option value="America/Recife"></option>
+                    <option value="America/Sao_Paulo"></option>
+                    <option value="America/Fortaleza"></option>
+                    <option value="America/Manaus"></option>
+                    <option value="America/Belem"></option>
+                    <option value="America/Cuiaba"></option>
+                    <option value="UTC"></option>
+                  </datalist>
+                </div>
+                <div class="field">
+                  <label for="input-alerta">Número de alerta de erro (NUMERO_ALERTA)</label>
+                  <input
+                    id="input-alerta"
+                    type="tel"
+                    inputmode="tel"
+                    placeholder="Vazio = usa o número autenticado"
+                    autocomplete="off"
+                  >
+                </div>
+              </div>
+
+              <div class="form-actions">
+                <button id="btn-salvar-ia" type="submit" class="btn btn-primary">Salvar configurações</button>
+                <span id="config-ia-feedback" class="form-feedback" role="status" aria-live="polite" hidden></span>
+              </div>
+            </form>
+          </section>
+        </div>
+
+        <!-- Aba 5: Execução e Logs -->
+        <div id="panel-execucao" class="tab-panel" role="tabpanel" aria-labelledby="tab-execucao" hidden>
+          <section class="card" aria-labelledby="titulo-execucao">
+            <div class="card-header">
+              <h2 id="titulo-execucao">Execução manual e logs</h2>
+              <span id="exec-status-pill" class="pill pill-muted">Pronto</span>
+            </div>
+
+            <div id="exec-pendencias" class="banner banner-warn" hidden>
+              <div class="banner-warn-body">
+                <strong>Faltam etapas antes de executar:</strong>
+                <ul id="exec-pendencias-lista" class="pendencias-lista"></ul>
+              </div>
+              <button id="btn-ir-pendencia" type="button" class="btn btn-secondary btn-sm">
+                Ir para a próxima etapa pendente
+              </button>
+            </div>
+
+            <div class="exec-controls">
+              <div class="btn-row">
+                <button id="btn-testar" type="button" class="btn btn-secondary">
+                  Testar (sem enviar)
+                </button>
+                <button id="btn-enviar-agora" type="button" class="btn btn-primary">
+                  Enviar resumo agora
+                </button>
+              </div>
+              <button id="btn-limpar-log" type="button" class="btn btn-ghost btn-sm">Limpar log</button>
+            </div>
+
+            <pre id="log-terminal" class="log-terminal" aria-live="polite">Nenhuma execução iniciada nesta sessão.</pre>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Diálogo de confirmação para envio real -->
+  <dialog id="dialog-enviar" aria-labelledby="dialog-enviar-titulo" closedby="closerequest">
+    <h1 id="dialog-enviar-titulo">Enviar resumo agora?</h1>
+    <p id="dialog-enviar-texto" class="dialog-body">
+      O resumo será gerado e enviado pelo WhatsApp para os destinatários marcados.
+    </p>
+    <form method="dialog" class="dialog-actions">
+      <button value="cancelar" class="btn btn-ghost" autofocus>Cancelar</button>
+      <button value="confirmar" class="btn btn-primary">Confirmar e enviar</button>
+    </form>
+  </dialog>
+
+  <!-- Diálogo de confirmação para desconectar -->
+  <dialog id="dialog-desconectar" aria-labelledby="dialog-desc-titulo" closedby="closerequest">
+    <h1 id="dialog-desc-titulo">Desconectar aparelho?</h1>
+    <p class="dialog-body">
+      Isso remove a sessão atual (<code>auth_info</code>) para que você possa parear outro número ou gerar um novo QR Code. Seus destinatários extras serão mantidos.
+    </p>
+    <form method="dialog" class="dialog-actions">
+      <button value="cancelar" class="btn btn-ghost" autofocus>Cancelar</button>
+      <button value="confirmar" class="btn btn-danger">Desconectar</button>
+    </form>
+  </dialog>
+
+  <!-- Tutorial passo a passo: chave de API do Gemini -->
+  <dialog id="dialog-tutorial-gemini" class="tutorial-dialog" aria-labelledby="dialog-gemini-titulo" closedby="any">
+    <div class="dialog-header-row">
+      <h1 id="dialog-gemini-titulo">Como gerar sua chave de API do Gemini (passo a passo)</h1>
+    </div>
+    <p class="dialog-body">
+      O Google oferece uma cota gratuita no Google AI Studio suficiente para gerar resumos diários de grupos. Siga os passos abaixo:
+    </p>
+    <ol class="tutorial-steps">
+      <li>
+        Acesse o <strong>Google AI Studio</strong> em
+        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a>.
+      </li>
+      <li>Entre com sua <strong>conta Google</strong> (Gmail) e aceite os termos de uso, caso seja seu primeiro acesso.</li>
+      <li>Clique no botão <strong>Create API key</strong> (ou <strong>Criar chave de API</strong>).</li>
+      <li>Escolha <strong>Create API key in new project</strong> (ou selecione um projeto existente) para criar a chave gratuitamente.</li>
+      <li>Clique em <strong>Copy</strong> (Copiar) para copiar a chave gerada.</li>
+      <li>
+        Volte para este painel, cole a chave no campo <strong>Chave da API (GEMINI_API_KEY)</strong>, mantenha o modelo <code>gemini-3.5-flash</code> e clique em <strong>Salvar configurações</strong>.
+      </li>
+    </ol>
+    <div class="tutorial-tip">
+      <strong>Dica de segurança e privacidade:</strong> sua chave fica gravada somente no arquivo <code>.env</code> local deste computador (permissão <code>0600</code>). No plano gratuito do Gemini, o Google pode usar os textos enviados para melhorar seus produtos; se preferir, você também pode usar o plano pago ou uma chave do Claude.
+    </div>
+    <form method="dialog" class="dialog-actions dialog-actions-wrap">
+      <a
+        href="https://aistudio.google.com/apikey"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="btn btn-secondary"
+      >Abrir Google AI Studio ↗</a>
+      <button value="colar" class="btn btn-primary">Já copiei, ir para o campo da chave</button>
+      <button value="fechar" class="btn btn-ghost" autofocus>Fechar</button>
+    </form>
+  </dialog>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

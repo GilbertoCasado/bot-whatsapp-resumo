@@ -1,27 +1,35 @@
-import 'dotenv/config';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import { normalizeMessageContent, toNumber } from 'baileys';
 import Anthropic from '@anthropic-ai/sdk';
 import { GoogleGenAI } from '@google/genai';
+import {
+  PASTA_DADOS,
+  ARQ_GRUPOS,
+  garantirEnv,
+  carregarConfig,
+  salvarConfig,
+  lerConfigEnv,
+  obterConfigExecucao,
+  obterResumoIA,
+  avaliarProntidao,
+  mesmoNumeroBR,
+} from './config.js';
 import { conectar, esperar, log } from './whatsapp.js';
+
+process.chdir(path.dirname(fileURLToPath(import.meta.url)));
+const { criadoAgora: envCriadoAgora } = await garantirEnv();
+if (envCriadoAgora) {
+  log('Arquivo .env não encontrado; criado automaticamente com permissão 0600.');
+}
 
 // ---------- Configuração ----------
 const MODO_TESTE = process.argv.includes('--teste'); // gera o resumo, mas só imprime
-// Lista de grupos separados por ";" (nome como aparece no WhatsApp ou ID terminado em @g.us).
-// Sem GRUPOS, vale a configuração antiga de um grupo só (GRUPO_ID tem prioridade sobre NOME_GRUPO).
-const GRUPOS = (process.env.GRUPOS || process.env.GRUPO_ID || process.env.NOME_GRUPO || '')
-  .split(';')
-  .map((g) => g.trim())
-  .filter(Boolean);
 const FUSO = process.env.FUSO_HORARIO || 'America/Recife';
-const soDigitos = (valor = '') => valor.replace(/\D/g, '');
-const DESTINATARIOS = (process.env.DESTINATARIOS || '').split(',').map(soDigitos).filter(Boolean);
-const NUMERO_ALERTA = soDigitos(process.env.NUMERO_ALERTA) || DESTINATARIOS[0];
 
-const PASTA_DADOS = './dados';
 const ARQ_MENSAGENS = `${PASTA_DADOS}/mensagens.json`;
 const ARQ_ESTADO = `${PASTA_DADOS}/estado.json`;
-const ARQ_GRUPOS = `${PASTA_DADOS}/grupos.json`; // nome do .env -> ID do grupo
 
 const TEMPO_MAXIMO_MS = 10 * 60_000;       // trava de segurança: encerra se passar disso
 const SILENCIO_MS = 8_000;                 // sincronização "terminou" após 8s sem mensagens novas
@@ -42,16 +50,31 @@ const PROVEDORES = {
 };
 const IA = PROVEDORES[PROVEDOR];
 
-if (!IA) {
-  console.error('Preencha ANTHROPIC_API_KEY (Claude) ou GEMINI_API_KEY (Gemini) no .env');
-  process.exit(1);
-}
-if (!IA.chave) {
-  console.error(`PROVEDOR_IA=${PROVEDOR}, mas ${IA.variavel} está vazia no .env`);
-  process.exit(1);
-}
-if (GRUPOS.length === 0 || DESTINATARIOS.length === 0) {
-  console.error('Configure GRUPOS e DESTINATARIOS no .env');
+const [
+  {
+    grupos: GRUPOS,
+    destinatarios: DESTINATARIOS,
+    numeroAlerta: NUMERO_ALERTA,
+    conta: CONTA,
+    config: CONFIG,
+    temConfig: TEM_CONFIG,
+  },
+  configEnv,
+] = await Promise.all([obterConfigExecucao(), lerConfigEnv()]);
+
+const resumoIA = obterResumoIA(configEnv);
+const prontidao = avaliarProntidao({
+  conta: CONTA,
+  config: CONFIG,
+  ia: { ...resumoIA, configurado: Boolean(IA?.chave) },
+  grupos: GRUPOS,
+  destinatarios: DESTINATARIOS,
+});
+
+if (!prontidao.pronto) {
+  console.error('\nConfiguração incompleta. Faltam os seguintes passos antes de executar:');
+  prontidao.pendencias.forEach((item, i) => console.error(`  ${i + 1}. ${item}`));
+  console.error('\nAbra o painel gráfico com "npm run painel" para concluir tudo passo a passo (inclui tutorial para gerar chave gratuita do Gemini).');
   process.exit(1);
 }
 
@@ -181,9 +204,19 @@ ${historico}
 
 // ---------- Envio ----------
 async function resolverJid(sock, numero) {
+  if (numero.includes('@')) return numero;
   const [resultado] = (await sock.onWhatsApp(numero)) || [];
-  if (!resultado?.exists) throw new Error(`O número ${numero} não está no WhatsApp.`);
-  return resultado.jid;
+  if (resultado?.exists) return resultado.jid;
+
+  const proprioId = sock.user?.id;
+  if (proprioId) {
+    const numeroProprio = proprioId.split(':')[0].split('@')[0];
+    if (mesmoNumeroBR(numeroProprio, numero)) {
+      return proprioId.replace(/:\d+@/, '@');
+    }
+  }
+
+  throw new Error(`O número ${numero} não está no WhatsApp.`);
 }
 
 async function enviar(sock, numero, texto) {
@@ -194,7 +227,7 @@ async function enviar(sock, numero, texto) {
 // ---------- Grupo ----------
 // Compara nomes sem diferenciar maiúsculas, acentos e espaços extras.
 const normalizarNome = (nome = '') =>
-  nome.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 
 // entrada: nome do grupo ou ID (termina em @g.us). grupos: os grupos de que o bot participa.
 // idsSalvos: ID de cada nome já encontrado antes. O ID não muda quando o grupo é renomeado,
@@ -255,9 +288,13 @@ async function resumirGrupo(sock, grupo, mensagens, desde) {
     return null;
   }
 
+  const jidsEnviados = new Set();
   for (const numero of DESTINATARIOS) {
+    const jid = await resolverJid(sock, numero);
+    if (jidsEnviados.has(jid)) continue;
+    jidsEnviados.add(jid);
     log(`"${grupo.nome}": enviando resumo para ${numero}...`);
-    await enviar(sock, numero, resumo);
+    await sock.sendMessage(jid, { text: resumo });
     await esperar(1500);
   }
   return Math.max(...doPeriodo.map((m) => m.timestamp));
@@ -327,6 +364,19 @@ async function executar() {
 
     // Um grupo não encontrado gera alerta, mas não impede o resumo dos outros.
     const participando = Object.values(await conexao.sock.groupFetchAllParticipating());
+
+    if (TEM_CONFIG) {
+      try {
+        const configAtual = await carregarConfig({ migrarSeAusente: false });
+        configAtual.gruposDisponiveis = participando
+          .map((g) => ({ id: g.id, nome: g.subject }))
+          .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+        await salvarConfig(configAtual);
+      } catch (err) {
+        log(`Aviso: não foi possível atualizar a lista de grupos em dados/config.json: ${err.message}`);
+      }
+    }
+
     const idsSalvos = await lerJson(ARQ_GRUPOS, {});
     const grupos = [];
     for (const entrada of GRUPOS) {

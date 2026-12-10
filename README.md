@@ -8,9 +8,9 @@ O bot não fica ligado o dia todo. Ele roda uma vez por dia, faz o trabalho e en
 
 1. Conecta ao WhatsApp como um **aparelho conectado** (igual ao WhatsApp Web) de um número secundário que participa do grupo.
 2. Recebe as mensagens que chegaram desde a última conexão.
-3. Para cada grupo da lista, junta as mensagens desde o último resumo daquele grupo.
+3. Para cada grupo selecionado, junta as mensagens desde o último resumo daquele grupo.
 4. Pede o resumo de cada grupo a uma IA: **Claude** (Anthropic) ou **Gemini** (Google), conforme a chave preenchida no `.env`.
-5. Envia os resumos para cada número configurado e encerra.
+5. Envia os resumos para cada destinatário ativo e encerra.
 
 As mensagens ficam salvas em disco antes de irem para a IA. Se algo falhar num dia, elas entram no resumo do dia seguinte, e o bot manda um alerta `⚠️` no WhatsApp. A falha de um grupo não impede o resumo dos outros.
 
@@ -23,11 +23,31 @@ As mensagens ficam salvas em disco antes de irem para a IA. Se algo falhar num d
 ## Instalação
 
 ```bash
-cd ~/Desenvolvimento/Bot-Whatsapp
+cd ~/Desenvolvimento/pessoal/Bot-Whatsapp
 npm install
-cp .env.example .env
-chmod 600 .env
 ```
+
+*(O arquivo `.env` é opcional na instalação: se ele ainda não existir, o painel web cria e mantém o `.env` automaticamente com permissão `0600` a partir das configurações salvas.)*
+
+## Painel gráfico (`npm run painel`)
+
+O projeto inclui uma interface web local sob demanda para configurar tudo sem editar arquivos manualmente:
+
+```bash
+npm run painel
+```
+
+Você também pode abrir pelo atalho **"Resumo WhatsApp (Painel)"** no menu de aplicativos do sistema.
+
+No painel (`http://127.0.0.1:3333`), organizado em abas, você conta com:
+- **Guia inicial passo a passo:** exibe automaticamente o progresso das 4 etapas obrigatórias (Conexão, Grupos, Destinatários e Chave da IA) e leva você direto para o que falta configurar.
+- **Conectar o WhatsApp via QR Code** no próprio navegador (limpa sessões expiradas automaticamente ao reconectar/trocar aparelho).
+- **Listar e selecionar grupos** por checkbox (com busca rápida e atualização sob demanda).
+- **Gerenciar destinatários** por checkbox: o próprio número autenticado entra marcado por padrão no topo da lista (podendo ser desmarcado quando quiser), e você pode adicionar/marcar/remover outros números.
+- **Configurar IA e parâmetros gerais + tutorial do Gemini:** escolher o provedor (`Automático`, `Gemini` ou `Claude`), cadastrar/remover chaves de API (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY`), abrir o tutorial passo a passo de como gerar uma chave gratuita no Google AI Studio pelo botão **"?"**, definir modelos, fuso horário (`FUSO_HORARIO`) e número de alerta (`NUMERO_ALERTA`) — salvo no `.env` com permissão `0600` e exibição mascarada das chaves na tela.
+- **Testar ou disparar manualmente** com visualização dos logs em tempo real.
+
+Todas as seleções de grupos e destinatários são salvas automaticamente em `dados/config.json` (com prioridade sobre `GRUPOS` e `DESTINATARIOS` do `.env`) e sincronizadas no `.env`. Caso o `.env` ainda não exista localmente, qualquer comando (`npm run painel`, `npm run parear`, `npm run resumo` ou `npm run teste`) cria o `.env` automaticamente (permissão `0600`) e guia o usuário pelos passos pendentes. Na primeira abertura com um `.env` pré-existente, o painel importa os valores já configurados nele.
 
 ## Configuração (`.env`)
 
@@ -37,26 +57,20 @@ chmod 600 .env
 | `GEMINI_API_KEY` | Chave do Gemini |
 | `PROVEDOR_IA` | Opcional: `claude` ou `gemini`. Sem ela, o bot usa a chave preenchida (se houver as duas, usa o Claude) |
 | `CLAUDE_MODEL` / `GEMINI_MODEL` | Modelo de cada IA (padrão: `claude-opus-5-5` / `gemini-3.5-flash`) |
-| `GRUPOS` | Grupos a resumir, separados por `;` (ex.: `Casados;Escola do João`). Vale o nome como aparece no WhatsApp (maiúsculas e acentos não importam) ou o ID do grupo (termina em `@g.us`). Na primeira vez que encontra um grupo pelo nome, o bot guarda o ID dele em `dados/grupos.json`; depois, se o grupo for renomeado, continua funcionando sem mexer no `.env` |
-| `DESTINATARIOS` | Números que recebem o resumo, separados por vírgula (ex.: `55819XXXXXXXX,55819YYYYYYYY`) |
-| `NUMERO_ALERTA` | Número que recebe os alertas de falha (se vazio, usa o primeiro destinatário) |
+| `GRUPOS` | Grupos padrão caso ainda não exista `dados/config.json`, separados por `;` (nome ou ID `@g.us`) |
+| `DESTINATARIOS` | Números padrão caso ainda não exista `dados/config.json`, separados por vírgula |
+| `NUMERO_ALERTA` | Número que recebe os alertas de falha (se vazio, usa o número autenticado ou o primeiro destinatário) |
 | `FUSO_HORARIO` | Fuso usado nos horários das mensagens (padrão: `America/Recife`) |
+| `PAINEL_PORT` | Opcional: porta local do painel web (padrão: `3333`) |
 
-## Uso
+## Uso via terminal
 
 | Comando | O que faz |
 |---|---|
-| `npm run parear` | Mostra o QR Code para conectar o número do bot e lista os grupos (nome e ID) |
+| `npm run painel` | Abre o painel gráfico local em `http://127.0.0.1:3333` |
+| `npm run parear` | Mostra o QR Code no terminal para conectar o número do bot e lista os grupos |
 | `npm run teste` | Gera o resumo e só mostra no terminal, **sem enviar** |
 | `npm run resumo` | Gera e **envia** o resumo (é o que o agendamento roda) |
-
-### Primeiro uso
-
-1. Rode `npm run parear`.
-2. No celular do bot, abra **WhatsApp > Aparelhos conectados > Conectar um aparelho** e escaneie o QR Code.
-3. Logo depois aparece `Conexão fechada (código 515). Reconectando...`. É normal.
-4. Copie os nomes (ou IDs) dos grupos para `GRUPOS` no `.env`.
-5. Rode `npm run teste` para conferir o resumo.
 
 ## Agendamento (todo dia às 20h)
 
@@ -83,13 +97,16 @@ sudo loginctl enable-linger $USER
 
 ```
 Bot-Whatsapp/
+├── painel.js        # servidor HTTP + SSE do painel web local
+├── config.js        # leitura/migração de dados/config.json e deduplicação de números
 ├── resumo.js        # execução diária: coleta, resume e envia
-├── parear.js        # pareamento por QR Code e lista de grupos
-├── whatsapp.js      # conexão com o WhatsApp (reconexão, QR, filtro de logs)
-├── .env             # configuração e chaves (secreto, fora do git)
+├── parear.js        # pareamento por QR Code via terminal e lista de grupos
+├── whatsapp.js      # conexão com o WhatsApp (reconexão, QR, limpeza de sessão, filtro de logs)
+├── public/          # interface gráfica web (HTML, CSS, JS e ícone SVG)
+├── .env             # configuração e chaves de IA (secreto, fora do git)
 ├── .env.example     # modelo do .env
 ├── auth_info/       # sessão do WhatsApp (secreta, fora do git)
-├── dados/           # mensagens coletadas, data do último resumo e IDs dos grupos (fora do git)
+├── dados/           # config.json, mensagens coletadas, estado e IDs dos grupos (fora do git)
 └── guia_de_implementa_o_whatsapp_daily_summary_bot.md   # guia detalhado
 ```
 
@@ -97,13 +114,13 @@ Bot-Whatsapp/
 
 | Sintoma | O que fazer |
 |---|---|
-| Log com `LOGOUT` ou `SEM_SESSAO` | A sessão expirou ou o aparelho foi desconectado no celular. Rode `npm run parear` de novo |
-| Alerta `Nenhum grupo se chama ...` | O nome em `GRUPOS` não bate com nenhum grupo e o bot ainda não tinha o ID dele. Confira o nome com `npm run parear` |
+| Log com `LOGOUT` ou `SEM_SESSAO` | A sessão expirou ou o aparelho foi desconectado no celular. Abra `npm run painel` e clique em **Conectar WhatsApp (QR Code)** (ou rode `npm run parear`) |
+| Alerta `Nenhum grupo se chama ...` | O nome em `GRUPOS` não bate com nenhum grupo e o bot ainda não tinha o ID dele. Atualize os grupos no painel |
 | `Nada para resumir hoje` | Não houve mensagem naquele grupo desde o último resumo (nenhuma mensagem é enviada para ele) |
 | O resumo parou de chegar e não veio alerta | Veja os logs com `journalctl`. Sem sessão, o bot não consegue avisar pelo WhatsApp |
 | A conexão falha sem motivo aparente | O WhatsApp pode ter mudado o protocolo. Rode `npm update baileys` |
 
-O WhatsApp desconecta os aparelhos conectados se o celular do bot ficar **14 dias** sem internet. Mantenha-o ligado.
+O WhatsApp desconecta os aparelhos conectados se o celular do bot ficar **14 dias** sem acessar a internet. Mantenha-o ligado.
 
 ## Segurança e privacidade
 
